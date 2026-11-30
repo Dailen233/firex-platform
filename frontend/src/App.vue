@@ -6,7 +6,7 @@ const route=useRoute()
 <template>
   <div class="app-shell">
     <header class="app-header">
-      <RouterLink to="/atlas" class="brand" aria-label="Fire-X 电厂总览"><span class="brand-icon"><Flame :size="25"/></span><span>Fire<span class="brand-x">-X</span></span><small>火灾数字孪生</small></RouterLink>
+      <RouterLink to="/atlas" class="brand" aria-label="Fire-X 电厂总览"><span class="brand-icon"><Flame :size="25"/></span><span class="brand-title-art">Fire-X</span><small>火灾数字孪生</small></RouterLink>
       <nav aria-label="主导航">
         <RouterLink to="/atlas" :class="{active:route.path==='/atlas'}"><Map :size="17"/>电厂总览</RouterLink>
         <RouterLink to="/fire-spread" :class="{active:route.path==='/fire-spread'}"><Activity :size="17"/>火势蔓延</RouterLink>

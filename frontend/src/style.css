@@ -8,3 +8,4 @@
 .scene-title-art{position:relative;display:inline-block;padding:0 .06em .12em 0;background:linear-gradient(112deg,#f4fbff 5%,#b4fff0 38%,#63e4ca 68%,#d1fff5 100%);background-clip:text;-webkit-background-clip:text;color:transparent;text-shadow:0 0 24px #56e3bb26;letter-spacing:.035em}
 .scene-title-art::after{position:absolute;content:'';left:0;right:13%;bottom:0;height:2px;border-radius:2px;background:linear-gradient(90deg,#56e3bb,#b8fff0 68%,transparent);box-shadow:0 0 12px #56e3bb80}
 @media(max-width:640px){.scene-heading h1 .scene-title-art{font-size:1.18rem;line-height:1.45;letter-spacing:.015em}}
+.brand-title-art{font-family:Georgia,'Times New Roman',serif;font-style:italic;font-weight:800;letter-spacing:-.045em;background:linear-gradient(112deg,#f4fbff 5%,#b4fff0 38%,#63e4ca 68%,#d1fff5 100%);background-clip:text;-webkit-background-clip:text;color:transparent;text-shadow:0 0 20px #56e3bb30}
