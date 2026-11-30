@@ -1,0 +1,14 @@
+[
+  {
+    "revision": 1,
+    "simulation_time_s": 16.9863224029541,
+    "voxel_size_m": 4.0,
+    "voxel_count": 12890
+  },
+  {
+    "revision": 2,
+    "simulation_time_s": 18.53000259399414,
+    "voxel_size_m": 4.0,
+    "voxel_count": 15270
+  }
+]

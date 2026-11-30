@@ -5,6 +5,7 @@ import { ArrowLeft,Mountain,Focus,RotateCcw,MousePointer2,Info,ExternalLink,Box,
 import SceneCanvas from '../components/SceneCanvas.vue'
 import SjkGridPanel from '../components/SjkGridPanel.vue'
 import MultiviewReplayPanel from '../components/MultiviewReplayPanel.vue'
+import SjkChangeSmokePanel from '../components/SjkChangeSmokePanel.vue'
 import ReconstructionFollowPanel from '../components/ReconstructionFollowPanel.vue'
 import PlantPreviewPanel from '../components/PlantPreviewPanel.vue'
 import { supportsSjkCorridor,type GridSummary } from '../lib/sjk-grid'
@@ -126,6 +127,7 @@ const flameEstimate=computed(()=>{
 // 离线重建回放或跟随服务端期间临时隐藏实时单帧火焰图层，退出后恢复。
 const replayActive=ref(false)
 const followActive=ref(false)
+const changeSampleActive=ref(false),growthSmokeEnabled=ref(false)
 const effectiveFlameEstimate=computed(()=>(replayActive.value||followActive.value)?null:flameEstimate.value)
 const voxelFrame=shallowRef<{points:Float32Array;sizeM:number}|null>(null)
 const voxelMode=ref<VoxelLayerMode>('points')
@@ -144,6 +146,12 @@ function toggleVoxelShell(){
 }
 function onReplayVoxels(points:Float32Array|null,voxelSizeM:number){if(!followActive.value)setVoxelFrame(points,voxelSizeM)}
 function onReplayActive(a:boolean){replayActive.value=a}
+function onChangeSampleFrame(frame:{baseline:Float32Array;added:Float32Array;voxelSizeM:number;showAdded:boolean}|null){
+ if(!frame){sceneCanvas.value?.clearGrowthSample();return}
+ sceneCanvas.value?.setGrowthSample(frame.baseline,frame.added,frame.voxelSizeM,frame.showAdded)
+}
+function onChangeSampleActive(active:boolean){changeSampleActive.value=active;if(!active)growthSmokeEnabled.value=false}
+function onGrowthSmoke(enabled:boolean){growthSmokeEnabled.value=sceneCanvas.value?.setGrowthSmokeEnabled(enabled)??false}
 function onFollowVoxels(points:Float32Array|null,voxelSizeM:number){if(!replayActive.value)setVoxelFrame(points,voxelSizeM)}
 function onFollowActive(a:boolean){followActive.value=a}
 watch(alertRunId,()=>{if(!replayActive.value)setVoxelFrame(null,0)})
@@ -257,7 +265,7 @@ onMounted(()=>{loadCatalog();load()})
              title="切换同一次重建的点状显示和立体轮廓" @click="toggleVoxelShell"><Box :size="17"/>重建轮廓</button>
      <button v-if="drawnVoxelMode" type="button" @click="sceneCanvas?.focusVoxels()"><Focus :size="17"/>定位重建结果</button>
     </div>
-    <div class="viewer-badges"><span v-if="drawnVoxelMode==='shell'" class="tag amber">三维重建轮廓 · 预览结果</span><span v-else-if="voxelMode==='shell'&&drawnVoxelMode==='points'" class="tag neutral" role="status">暂无法显示立体轮廓，已保留点状结果</span><span v-if="gridVisible" class="tag neutral">输电线路位置示意</span><span v-if="flameEstimate&&renderMode==='webgl'" class="tag danger"><Flame :size="13"/>火焰位置估算（依据单个视角）</span><template v-if="isZhijinDemo"><span v-if="!isDemoOn" class="tag neutral"><ShieldQuestion :size="13"/>暂无火情观测</span><span v-else-if="activeFirePatches.length" class="tag danger"><Flame :size="13"/>模拟火情数据</span><span v-else class="tag amber">回放中 · 本时刻未显示火点</span></template><span v-else-if="profile?.asset_role==='prototype_model'" class="tag amber">{{sceneBadgeText}}</span><span v-else class="tag amber">场景位置和布局尚未核实</span><span v-if="profile?.terrain_mesh_name" class="tag neutral">地形颜色仅表示高低，不代表植被或火险</span></div>
+    <div class="viewer-badges"><span v-if="drawnVoxelMode==='shell'" class="tag amber">三维重建轮廓 · 预览结果</span><span v-else-if="voxelMode==='shell'&&drawnVoxelMode==='points'" class="tag neutral" role="status">暂无法显示立体轮廓，已保留点状结果</span><span v-if="growthSmokeEnabled" class="tag smoke-badge">烟雾示意 · 炭灰粒子</span><span v-if="changeSampleActive" class="tag amber">火区点云 · 4 m PLY 体素</span><span v-if="gridVisible" class="tag neutral">输电线路位置示意</span><span v-if="flameEstimate&&renderMode==='webgl'" class="tag danger"><Flame :size="13"/>火焰位置估算（依据单个视角）</span><template v-if="isZhijinDemo"><span v-if="!isDemoOn" class="tag neutral"><ShieldQuestion :size="13"/>暂无火情观测</span><span v-else-if="activeFirePatches.length" class="tag danger"><Flame :size="13"/>模拟火情数据</span><span v-else class="tag amber">回放中 · 本时刻未显示火点</span></template><span v-else-if="profile?.asset_role==='prototype_model'" class="tag amber">{{sceneBadgeText}}</span><span v-else class="tag amber">场景位置和布局尚未核实</span><span v-if="profile?.terrain_mesh_name" class="tag neutral">地形颜色仅表示高低，不代表植被或火险</span></div>
     <div class="viewer-bottom"><span><MousePointer2 :size="14"/>拖动旋转 · 滚轮缩放 · 右键平移</span><span class="axis-label">场景位置仅供参考，详情见下方说明</span></div>
    </section>
    <aside class="scene-inspector">
@@ -270,11 +278,12 @@ onMounted(()=>{loadCatalog();load()})
      <p v-if="latestObservation?.observation_time_s!=null" class="small muted">观测 {{conn.observationTimeLabel.value}} · {{latestObservation.input_source==='simulation'?'模拟数据':'现场影像'}}</p>
      <p v-if="flameEstimate" class="small muted">火焰位置为估计值，深度尚无法测量；周边地形和厂区使用当前三维场景。</p>
     </section>
+    <SjkChangeSmokePanel v-if="isSjkSim&&profile" :profile="profile" :webgl="renderMode==='webgl'" :disabled="followActive" @frame="onChangeSampleFrame" @smoke="onGrowthSmoke" @focus="sceneCanvas?.focusGrowthSample()" @active="onChangeSampleActive" />
     <PlantPreviewPanel v-if="isSjkSim" :profile="profile" @toggle="onPlantPreviewToggle" @focus="onPlantPreviewFocus" />
     <SjkGridPanel v-if="gridAvailable" :visible="gridVisible" :webgl="renderMode==='webgl'" :summary="gridSummary" :issue="gridIssue"
        @toggle="toggleGrid" @focus="sceneCanvas?.focusGrid($event)" />
-    <MultiviewReplayPanel v-if="isSjkSim" :profile="profile" :disabled="followActive" @voxels="onReplayVoxels" @active="onReplayActive" />
-    <ReconstructionFollowPanel v-if="isSjkSim" :profile="profile" :run-id="alertRunId" :run="conn.run.value" :disabled="replayActive" @voxels="onFollowVoxels" @active="onFollowActive" />
+    <MultiviewReplayPanel v-if="isSjkSim&&!changeSampleActive" :profile="profile" :disabled="followActive" @voxels="onReplayVoxels" @active="onReplayActive" />
+    <ReconstructionFollowPanel v-if="isSjkSim" :profile="profile" :run-id="alertRunId" :run="conn.run.value" :disabled="replayActive||changeSampleActive" @voxels="onFollowVoxels" @active="onFollowActive" />
     <section v-if="isSjkSim" class="create-run-panel">
       <div class="panel-eyebrow">三维重建任务<Plus :size="16"/></div>
       <p class="small muted">创建一项新的三维重建任务，平台会自动连接任务结果。刷新页面后仍可继续查看。</p>
