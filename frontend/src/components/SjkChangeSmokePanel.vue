@@ -143,7 +143,7 @@ onBeforeUnmount(clearSample)
         <button type="button" class="smoke-action" :class="{ enabled: smokeEnabled }" :aria-pressed="smokeEnabled" @click="toggleSmoke"><Wind :size="15"/>烟雾示意 <span>{{ smokeEnabled ? '开启' : '关闭' }}</span></button>
       </div>
       <p v-if="fireParticlesEnabled" class="fire-caption"><Flame :size="14"/>底部柱状热区与近场火焰仅为视觉示意，不代表实际温度、检测结果或真实燃烧过程。</p>
-      <p v-if="smokeEnabled" class="smoke-caption"><Wind :size="14"/>半透明烟羽缓慢上升；厂区模型仍保持可见。</p>
+      <p v-if="smokeEnabled" class="smoke-caption"><Wind :size="14"/>烟雾覆盖火焰区域上方并逐渐扩散；仅为视觉示意。</p>
       <p class="sample-footnote">时间取自样例的 simulation_time_s；坐标沿用场景局部坐标，真实地理配准仍待核验。</p>
     </template>
   </section>

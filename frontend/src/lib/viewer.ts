@@ -42,8 +42,8 @@ export class ModelViewer {
  private growthBaseline:Float32Array|null=null;private growthAdded:Float32Array|null=null
  private growthVoxelSize=4;private growthShowAdded=false;private growthSmokeEnabled=false;private growthFireParticlesEnabled=false
  private smokePoints:THREE.Points<THREE.BufferGeometry,THREE.PointsMaterial>|null=null
- private smokeStartedAt=0;private smokePhases=new Float32Array();private smokeDrifts=new Float32Array()
- private smokeCenter=new THREE.Vector3();private smokeBaseY=0;private smokeMaxRise=36
+ private smokeStartedAt=0;private smokeAnchors=new Float32Array();private smokePhases=new Float32Array();private smokeDrifts=new Float32Array()
+ private smokeBaseY=0;private smokeMaxRise=36
  private fireTemperatureMesh:THREE.InstancedMesh<THREE.CylinderGeometry,THREE.MeshBasicMaterial>|null=null
  private fireParticleSystems:Array<{points:THREE.Points<THREE.BufferGeometry,THREE.PointsMaterial>;anchors:Float32Array;phases:Float32Array;drifts:Float32Array;rise:number;speed:number}>=[]
  private fireParticlesStartedAt=0
@@ -480,21 +480,28 @@ export class ModelViewer {
   const points=this.growthShowAdded&&this.growthAdded
    ? Float32Array.from([...this.growthBaseline,...this.growthAdded])
    : this.growthBaseline
-  const count=132
-  let x=0,z=0,topY=-Infinity
-  for(let i=0;i<points.length;i+=3){x+=points[i]!;topY=Math.max(topY,points[i+1]!);z+=points[i+2]!}
+  const count=Math.min(520,Math.max(360,Math.ceil(points.length/3*0.03)))
+  let topY=-Infinity,minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity,minY=Infinity
+  for(let i=0;i<points.length;i+=3){
+   const px=points[i]!,py=points[i+1]!,pz=points[i+2]!
+   topY=Math.max(topY,py);minY=Math.min(minY,py)
+   minX=Math.min(minX,px);maxX=Math.max(maxX,px);minZ=Math.min(minZ,pz);maxZ=Math.max(maxZ,pz)
+  }
   const sourceCount=points.length/3
-  x/=sourceCount;z/=sourceCount
   let seed=0x51a7
   const random=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296}
-  const positions=new Float32Array(count*3),phases=new Float32Array(count),drifts=new Float32Array(count*2)
-  const extent=8+Math.min(24,Math.max(4,this.growthVoxelSize*4))
+  const positions=new Float32Array(count*3),anchors=new Float32Array(count*3),phases=new Float32Array(count),drifts=new Float32Array(count*2)
+  const driftX=Math.max(this.growthVoxelSize*5,(maxX-minX)*0.85)
+  const driftZ=Math.max(this.growthVoxelSize*5,(maxZ-minZ)*0.85)
   for(let i=0;i<count;i++){
-   const angle=random()*Math.PI*2,radius=Math.sqrt(random())*extent
-   positions[i*3]=x+Math.cos(angle)*radius
-   positions[i*3+1]=topY+this.growthVoxelSize*2
-   positions[i*3+2]=z+Math.sin(angle)*radius
-   phases[i]=random();drifts[i*2]=(random()-0.5)*extent*0.7;drifts[i*2+1]=(random()-0.5)*extent*0.7
+   const sourceIndex=Math.floor(random()*sourceCount)*3
+   anchors[i*3]=points[sourceIndex]!
+   anchors[i*3+1]=topY+this.growthVoxelSize
+   anchors[i*3+2]=points[sourceIndex+2]!
+   positions[i*3]=anchors[i*3]!
+   positions[i*3+1]=anchors[i*3+1]!
+   positions[i*3+2]=anchors[i*3+2]!
+   phases[i]=random();drifts[i*2]=(random()-0.5)*driftX;drifts[i*2+1]=(random()-0.5)*driftZ
   }
   const geometry=new THREE.BufferGeometry()
   geometry.setAttribute('position',new THREE.BufferAttribute(positions,3))
@@ -506,9 +513,9 @@ export class ModelViewer {
    textureContext.fillStyle=gradient;textureContext.fillRect(0,0,32,32)
   }
   const texture=new THREE.CanvasTexture(textureCanvas)
-  const material=new THREE.PointsMaterial({color:0x34383b,size:28,sizeAttenuation:false,map:texture,transparent:true,opacity:0.34,alphaTest:0.012,depthWrite:false,depthTest:true,toneMapped:false})
+  const material=new THREE.PointsMaterial({color:0x484b50,size:76,sizeAttenuation:false,map:texture,transparent:true,opacity:0.14,alphaTest:0.012,depthWrite:false,depthTest:true,toneMapped:false})
   const smoke=new THREE.Points(geometry,material);smoke.name='sjk-smoke-demo';smoke.frustumCulled=false
-  this.smokePoints=smoke;this.smokePhases=phases;this.smokeDrifts=drifts;this.smokeCenter.set(x,0,z);this.smokeBaseY=topY+this.growthVoxelSize*2;this.smokeMaxRise=36;this.smokeStartedAt=performance.now();this.growthLayer.add(smoke)
+  this.smokePoints=smoke;this.smokeAnchors=anchors;this.smokePhases=phases;this.smokeDrifts=drifts;this.smokeBaseY=topY+this.growthVoxelSize;this.smokeMaxRise=Math.max(80,topY-minY+56);this.smokeStartedAt=performance.now();this.growthLayer.add(smoke)
   this.updateSmokePositions()
  }
  private updateSmokePositions(){
@@ -518,15 +525,15 @@ export class ModelViewer {
   const elapsed=(performance.now()-this.smokeStartedAt)/1000,count=this.smokePhases.length
   for(let i=0;i<count;i++){
    const rise=(elapsed*0.55+this.smokePhases[i]!*this.smokeMaxRise)%this.smokeMaxRise
-   const spread=0.42+rise/this.smokeMaxRise*1.6
-   positions.setXYZ(i,this.smokeCenter.x+this.smokeDrifts[i*2]!*spread,this.smokeBaseY+rise,this.smokeCenter.z+this.smokeDrifts[i*2+1]!*spread)
+   const spread=0.12+rise/this.smokeMaxRise*0.9
+   positions.setXYZ(i,this.smokeAnchors[i*3]!+this.smokeDrifts[i*2]!*spread,this.smokeBaseY+rise,this.smokeAnchors[i*3+2]!+this.smokeDrifts[i*2+1]!*spread)
   }
   positions.needsUpdate=true
  }
  private disposeSmokeLayer(){
   if(!this.smokePoints)return
   this.smokePoints.parent?.remove(this.smokePoints);this.smokePoints.geometry.dispose();this.smokePoints.material.map?.dispose();this.smokePoints.material.dispose();this.smokePoints=null
-  this.smokePhases=new Float32Array();this.smokeDrifts=new Float32Array()
+  this.smokeAnchors=new Float32Array();this.smokePhases=new Float32Array();this.smokeDrifts=new Float32Array()
  }
  private disposeGrowthLayers(){
   this.disposeSmokeLayer()
