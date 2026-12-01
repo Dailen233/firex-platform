@@ -40,10 +40,13 @@ export class ModelViewer {
   THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>|null=null
  private growthLayer:THREE.Group|null=null
  private growthBaseline:Float32Array|null=null;private growthAdded:Float32Array|null=null
- private growthVoxelSize=4;private growthShowAdded=false;private growthSmokeEnabled=false
+ private growthVoxelSize=4;private growthShowAdded=false;private growthSmokeEnabled=false;private growthFireParticlesEnabled=false
  private smokePoints:THREE.Points<THREE.BufferGeometry,THREE.PointsMaterial>|null=null
  private smokeStartedAt=0;private smokePhases=new Float32Array();private smokeDrifts=new Float32Array()
  private smokeCenter=new THREE.Vector3();private smokeBaseY=0;private smokeMaxRise=36
+ private fireTemperatureMesh:THREE.InstancedMesh<THREE.CylinderGeometry,THREE.MeshBasicMaterial>|null=null
+ private fireParticleSystems:Array<{points:THREE.Points<THREE.BufferGeometry,THREE.PointsMaterial>;anchors:Float32Array;phases:Float32Array;drifts:Float32Array;rise:number;speed:number}>=[]
+ private fireParticlesStartedAt=0
  private terrainMesh:THREE.Mesh|null=null;private pendingFirePatches:ActiveFirePatch[]|null=null
  private pointerStart={x:0,y:0};private pointer=new THREE.Vector2();private raycaster=new THREE.Raycaster()
  constructor(private host:HTMLElement,private callback:ViewerCallbacks){
@@ -75,8 +78,9 @@ export class ModelViewer {
   this.rafId=0;if(this.disposed)return
   this.controls.update();this.resolveCameraCollision()
   if(this.smokePoints)this.updateSmokePositions()
+  if(this.fireParticleSystems.length)this.updateFireParticlePositions()
   this.renderer.render(this.scene,this.camera)
-  if(this.growthSmokeEnabled&&this.smokePoints)this.requestRender()
+  if((this.growthSmokeEnabled&&this.smokePoints)||(this.growthFireParticlesEnabled&&this.fireParticleSystems.length))this.requestRender()
  }
  /** Sweep the camera from its previous position to the proposed position. Stop just before
   * the first scene mesh so orbit, zoom and pan cannot move the viewpoint through geometry. */
@@ -317,42 +321,20 @@ export class ModelViewer {
   this.voxelLayer.geometry.dispose();this.voxelLayer.material.dispose()
   this.voxelLayer=null
  }
- /** Display two batches in the scene's existing local coordinates. The older
-  * batch stays muted while only the set-difference voxels receive emphasis. */
- setGrowthSample(baseline:Float32Array|null,added:Float32Array|null,voxelSizeM:number,showAdded:boolean):boolean{
+ /** Use the sample coordinates to anchor illustrative flame particles without drawing voxels. */
+ setGrowthSample(baseline:Float32Array|null,added:Float32Array|null,voxelSizeM:number,showAdded:boolean,fireParticles=false):boolean{
   if(this.disposed||!(this.renderer instanceof THREE.WebGLRenderer))return false
   this.disposeGrowthLayers()
   this.growthBaseline=baseline?.length?baseline:null
   this.growthAdded=added?.length?added:null
-  this.growthVoxelSize=voxelSizeM;this.growthShowAdded=showAdded
+  this.growthVoxelSize=voxelSizeM;this.growthShowAdded=showAdded;this.growthFireParticlesEnabled=fireParticles
   if(!this.growthBaseline||voxelSizeM<=0){this.requestRender();return true}
-  const group=new THREE.Group();group.name='sjk-change-sample'
-  const cubeGeometry=new THREE.BoxGeometry(voxelSizeM*0.92,voxelSizeM*0.92,voxelSizeM*0.92)
-  const baselineMaterial=new THREE.MeshStandardMaterial({color:0xd66f39,emissive:0x431704,emissiveIntensity:0.18,roughness:0.88,transparent:true,opacity:0.38,depthWrite:false,toneMapped:false})
-  const previous=this.makeVoxelInstances(this.growthBaseline,cubeGeometry,baselineMaterial,'sjk-change-baseline')
-  if(previous)group.add(previous)
-  if(showAdded&&this.growthAdded){
-   const addedMaterial=new THREE.MeshStandardMaterial({color:0xffb44f,emissive:0xb84609,emissiveIntensity:0.72,roughness:0.72,toneMapped:false})
-   const newVoxels=this.makeVoxelInstances(this.growthAdded,cubeGeometry,addedMaterial,'sjk-change-added')
-   if(newVoxels)group.add(newVoxels)
-  }
+  const group=new THREE.Group();group.name='sjk-change-effects'
   this.growthLayer=group;this.scene.add(group)
   if(this.growthSmokeEnabled)this.createSmokeLayer()
+  if(this.growthFireParticlesEnabled)this.createFireParticleLayer()
   this.requestRender()
   return true
- }
- private makeVoxelInstances(points:Float32Array,geometry:THREE.BoxGeometry,material:THREE.MeshStandardMaterial,name:string){
-  const count=Math.floor(points.length/3)
-  if(!count)return null
-  const mesh=new THREE.InstancedMesh(geometry,material,count)
-  mesh.name=name;mesh.frustumCulled=false
-  const matrix=new THREE.Matrix4(),position=new THREE.Vector3(),quaternion=new THREE.Quaternion(),scale=new THREE.Vector3(1,1,1)
-  for(let i=0;i<count;i++){
-   position.set(points[i*3]!,points[i*3+1]!,points[i*3+2]!)
-   matrix.compose(position,quaternion,scale);mesh.setMatrixAt(i,matrix)
-  }
-  mesh.instanceMatrix.needsUpdate=true
-  return mesh
  }
  setGrowthSmokeEnabled(enabled:boolean):boolean{
   if(this.disposed||!(this.renderer instanceof THREE.WebGLRenderer)||enabled&&(!this.growthBaseline||!this.growthLayer))return false
@@ -361,6 +343,136 @@ export class ModelViewer {
   else this.disposeSmokeLayer()
   this.requestRender()
   return true
+ }
+ setGrowthFireParticlesEnabled(enabled:boolean):boolean{
+  if(this.disposed||!(this.renderer instanceof THREE.WebGLRenderer)||enabled&&(!this.growthBaseline||!this.growthLayer))return false
+  this.growthFireParticlesEnabled=enabled
+  if(enabled)this.createFireParticleLayer()
+  else this.disposeFireParticleLayer()
+  this.requestRender()
+  return true
+ }
+ private createFireParticleLayer(){
+  this.disposeFireParticleLayer()
+  if(!this.growthBaseline||!this.growthLayer||!this.growthFireParticlesEnabled)return
+  const source=this.growthShowAdded&&this.growthAdded?.length
+   ? Float32Array.from([...this.growthBaseline,...this.growthAdded])
+   : this.growthBaseline
+  const sourceCount=Math.floor(source.length/3)
+  if(!sourceCount)return
+  const columns=new Map<string,{x:number;z:number;count:number;minY:number;maxY:number}>()
+  for(let i=0;i<source.length;i+=3){
+   const x=source[i]!,y=source[i+1]!,z=source[i+2]!
+   const key=`${Math.round(x/this.growthVoxelSize)}:${Math.round(z/this.growthVoxelSize)}`
+   const column=columns.get(key)
+   if(column){column.x+=x;column.z+=z;column.count++;column.minY=Math.min(column.minY,y);column.maxY=Math.max(column.maxY,y)}
+   else columns.set(key,{x,z,count:1,minY:y,maxY:y})
+  }
+  const columnGeometry=new THREE.CylinderGeometry(0.28,0.42,1,7,1,true)
+  const columnMaterial=new THREE.MeshBasicMaterial({color:0xff5418,transparent:true,opacity:0.14,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,toneMapped:false})
+  const temperatureColumns=new THREE.InstancedMesh(columnGeometry,columnMaterial,columns.size)
+  temperatureColumns.name='sjk-fire-temperature-fill';temperatureColumns.frustumCulled=false;temperatureColumns.renderOrder=1
+  const matrix=new THREE.Matrix4(),position=new THREE.Vector3(),scale=new THREE.Vector3(),rotation=new THREE.Quaternion()
+  let columnIndex=0
+  for(const column of columns.values()){
+   const height=column.maxY-column.minY+this.growthVoxelSize
+   position.set(column.x/column.count,(column.maxY+column.minY)/2,column.z/column.count)
+   scale.set(this.growthVoxelSize*0.42,height,this.growthVoxelSize*0.42)
+   matrix.compose(position,rotation,scale);temperatureColumns.setMatrixAt(columnIndex++,matrix)
+  }
+  temperatureColumns.instanceMatrix.needsUpdate=true
+  this.fireTemperatureMesh=temperatureColumns;this.growthLayer.add(temperatureColumns)
+  let seed=0xf17e
+  const random=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296}
+  const makeTexture=(flame:boolean)=>{
+   const canvas=document.createElement('canvas');canvas.width=canvas.height=64
+   const context=canvas.getContext('2d')
+   if(context&&flame){
+    context.save();context.translate(32,32);context.scale(0.78,1.2);context.translate(-32,-32)
+    const shape=context.createRadialGradient(32,40,0,32,40,27)
+    shape.addColorStop(0,'rgba(255,255,226,1)')
+    shape.addColorStop(0.22,'rgba(255,231,123,1)')
+    shape.addColorStop(0.52,'rgba(255,155,30,0.98)')
+    shape.addColorStop(0.82,'rgba(245,63,12,0.72)')
+    shape.addColorStop(1,'rgba(255,56,8,0)')
+    context.fillStyle=shape;context.fillRect(0,0,64,64);context.restore()
+    context.save();context.beginPath()
+    context.moveTo(32,62);context.bezierCurveTo(8,51,17,34,24,25)
+    context.bezierCurveTo(20,16,27,9,34,2);context.bezierCurveTo(34,17,49,21,48,39)
+    context.bezierCurveTo(48,52,40,59,32,62);context.closePath()
+    context.globalCompositeOperation='destination-in';context.fillStyle='#fff';context.fill();context.restore()
+   }else if(context){
+    const gradient=context.createRadialGradient(32,32,0,32,32,31)
+    gradient.addColorStop(0,'rgba(255,255,232,1)')
+    gradient.addColorStop(0.28,'rgba(255,221,111,0.98)')
+    gradient.addColorStop(0.62,'rgba(255,126,25,0.68)')
+    gradient.addColorStop(1,'rgba(255,76,10,0)')
+    context.fillStyle=gradient;context.fillRect(0,0,64,64)
+   }
+   const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace
+   return texture
+  }
+  const addSystem=(count:number,size:number,rise:number,speed:number,texture:THREE.Texture,flame:boolean,tint:number,opacity:number,allVoxels=false)=>{
+   const anchors=new Float32Array(count*3),phases=new Float32Array(count),drifts=new Float32Array(count*2)
+   for(let i=0;i<count;i++){
+    const sourceIndex=(allVoxels?i:Math.floor(random()*sourceCount))*3
+    const x=source[sourceIndex]!+(random()-0.5)*this.growthVoxelSize*0.16
+    const z=source[sourceIndex+2]!+(random()-0.5)*this.growthVoxelSize*0.16
+    anchors[i*3]=x
+    anchors[i*3+1]=source[sourceIndex+1]!-this.growthVoxelSize*(flame?0.18:0)
+    anchors[i*3+2]=z
+    phases[i]=random()
+    drifts[i*2]=allVoxels?0:(random()-0.5)*this.growthVoxelSize*(flame?0.14:0.24)
+    drifts[i*2+1]=allVoxels?0:(random()-0.5)*this.growthVoxelSize*(flame?0.14:0.24)
+   }
+   const geometry=new THREE.BufferGeometry()
+   geometry.setAttribute('position',new THREE.BufferAttribute(anchors.slice(),3))
+   const material=new THREE.PointsMaterial({color:tint,size,sizeAttenuation:false,map:texture,transparent:true,opacity,alphaTest:0.012,depthWrite:false,depthTest:true,toneMapped:false,blending:THREE.AdditiveBlending})
+   const points=new THREE.Points(geometry,material)
+   points.name=flame?'sjk-flame-billboards':'sjk-flame-sparks';points.frustumCulled=false;points.renderOrder=2
+   this.growthLayer!.add(points)
+   this.fireParticleSystems.push({points,anchors,phases,drifts,rise,speed})
+  }
+  const flameCount=sourceCount
+  const tongueCount=Math.min(3200,Math.ceil(sourceCount*0.18))
+  const sparkCount=Math.min(2600,Math.ceil(sourceCount*0.12))
+  const flameTexture=makeTexture(true),sparkTexture=makeTexture(false)
+  addSystem(flameCount,10,0,0.55,flameTexture,true,0xff7a19,0.34,true)
+  addSystem(tongueCount,12,this.growthVoxelSize*0.24,0.76,flameTexture,true,0xffb532,0.48)
+  addSystem(sparkCount,3,this.growthVoxelSize*0.32,0.92,sparkTexture,false,0xffffb8,0.58)
+  this.fireParticlesStartedAt=performance.now();this.updateFireParticlePositions()
+ }
+ private updateFireParticlePositions(){
+  if(!this.fireParticleSystems.length)return
+  const elapsed=(performance.now()-this.fireParticlesStartedAt)/1000
+  for(const system of this.fireParticleSystems){
+   const positions=system.points.geometry.getAttribute('position') as THREE.BufferAttribute
+   for(let i=0;i<system.phases.length;i++){
+    const cycle=(elapsed*system.speed+system.phases[i]!)%1
+    const flicker=0.76+0.24*Math.sin(elapsed*9+i*2.7)
+    positions.setXYZ(i,
+     system.anchors[i*3]!+system.drifts[i*2]!*Math.sin(elapsed*3.6+i),
+     system.anchors[i*3+1]!+cycle*system.rise*flicker,
+     system.anchors[i*3+2]!+system.drifts[i*2+1]!*Math.cos(elapsed*3.1+i*0.7))
+   }
+   positions.needsUpdate=true
+  }
+ }
+ private disposeFireParticleLayer(){
+  const textures=new Set<THREE.Texture>()
+  if(this.fireTemperatureMesh){
+   this.fireTemperatureMesh.parent?.remove(this.fireTemperatureMesh)
+   this.fireTemperatureMesh.geometry.dispose();this.fireTemperatureMesh.material.dispose()
+   this.fireTemperatureMesh=null
+  }
+  for(const system of this.fireParticleSystems){
+   system.points.parent?.remove(system.points)
+   system.points.geometry.dispose()
+   if(system.points.material.map)textures.add(system.points.material.map)
+   system.points.material.dispose()
+  }
+  for(const texture of textures)texture.dispose()
+  this.fireParticleSystems=[]
  }
  private createSmokeLayer(){
   this.disposeSmokeLayer()
@@ -396,7 +508,7 @@ export class ModelViewer {
   const texture=new THREE.CanvasTexture(textureCanvas)
   const material=new THREE.PointsMaterial({color:0x34383b,size:28,sizeAttenuation:false,map:texture,transparent:true,opacity:0.34,alphaTest:0.012,depthWrite:false,depthTest:true,toneMapped:false})
   const smoke=new THREE.Points(geometry,material);smoke.name='sjk-smoke-demo';smoke.frustumCulled=false
-  this.smokePoints=smoke;this.smokePhases=phases;this.smokeDrifts=drifts;this.smokeCenter.set(x,0,z);this.smokeBaseY=topY+this.growthVoxelSize*2;this.smokeMaxRise=36;this.smokeStartedAt=performance.now();this.scene.add(smoke)
+  this.smokePoints=smoke;this.smokePhases=phases;this.smokeDrifts=drifts;this.smokeCenter.set(x,0,z);this.smokeBaseY=topY+this.growthVoxelSize*2;this.smokeMaxRise=36;this.smokeStartedAt=performance.now();this.growthLayer.add(smoke)
   this.updateSmokePositions()
  }
  private updateSmokePositions(){
@@ -413,18 +525,18 @@ export class ModelViewer {
  }
  private disposeSmokeLayer(){
   if(!this.smokePoints)return
-  this.scene.remove(this.smokePoints);this.smokePoints.geometry.dispose();this.smokePoints.material.map?.dispose();this.smokePoints.material.dispose();this.smokePoints=null
+  this.smokePoints.parent?.remove(this.smokePoints);this.smokePoints.geometry.dispose();this.smokePoints.material.map?.dispose();this.smokePoints.material.dispose();this.smokePoints=null
   this.smokePhases=new Float32Array();this.smokeDrifts=new Float32Array()
  }
  private disposeGrowthLayers(){
   this.disposeSmokeLayer()
+  this.disposeFireParticleLayer()
   if(this.growthLayer){
-   this.growthLayer.traverse(object=>{if(object instanceof THREE.InstancedMesh){object.geometry.dispose();object.material.dispose()}})
    this.scene.remove(this.growthLayer);this.growthLayer=null
   }
  }
  clearGrowthSample(){
-  this.growthSmokeEnabled=false;this.disposeGrowthLayers();this.growthBaseline=null;this.growthAdded=null;this.growthShowAdded=false;this.requestRender()
+  this.growthSmokeEnabled=false;this.growthFireParticlesEnabled=false;this.disposeGrowthLayers();this.growthBaseline=null;this.growthAdded=null;this.growthShowAdded=false;this.requestRender()
  }
  frameGrowthSample(){
   if(!this.growthBaseline)return
@@ -653,6 +765,7 @@ select(id:string|null,focus=false){
   if(this.selectedBox){this.selectedBox.geometry.dispose();(this.selectedBox.material as THREE.Material).dispose()}
   if(this.gridLayer){this.scene.remove(this.gridLayer.group);this.gridLayer.dispose();this.gridLayer=null}
   if(this.plantPreviewLayer){this.scene.remove(this.plantPreviewLayer.group);this.plantPreviewLayer.dispose();this.plantPreviewLayer=null}
+  this.disposeGrowthLayers()
   if(this.root)releaseModel(this.root)
   this.disposeFireOverlay();this.disposeFlameEstimate();this.disposeVoxelLayer();this.disposeReferenceMarkers();this.terrainMesh=null;this.pendingFirePatches=null
   this.renderer.dispose();this.renderer.forceContextLoss();this.renderer.domElement.remove();this.meshes=[];this.objects=[];this.root=null;this.profile=null

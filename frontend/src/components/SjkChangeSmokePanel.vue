@@ -6,8 +6,9 @@ import type { SceneProfile } from '../lib/types'
 
 const props = defineProps<{ profile: SceneProfile | null; webgl: boolean; disabled?: boolean }>()
 const emit = defineEmits<{
-  frame: [value: { baseline: Float32Array; added: Float32Array; voxelSizeM: number; showAdded: boolean } | null]
+  frame: [value: { baseline: Float32Array; added: Float32Array; voxelSizeM: number; showAdded: boolean; fireParticles: boolean } | null]
   smoke: [enabled: boolean]
+  fireParticles: [enabled: boolean]
   focus: []
   active: [active: boolean]
 }>()
@@ -15,6 +16,7 @@ const emit = defineEmits<{
 const sample = shallowRef<SjkChangeSample | null>(null)
 const currentRevision = ref(1)
 const smokeEnabled = ref(false)
+const fireParticlesEnabled = ref(true)
 const loading = ref(false)
 const error = ref('')
 let controller: AbortController | null = null
@@ -32,6 +34,7 @@ function publishFrame() {
     added: currentRevision.value === 1 ? new Float32Array() : data.added,
     voxelSizeM: frame.voxel_size_m,
     showAdded: currentRevision.value === 2,
+    fireParticles: fireParticlesEnabled.value,
   })
 }
 
@@ -45,6 +48,11 @@ function toggleSmoke() {
   emit('smoke', smokeEnabled.value)
 }
 
+function toggleFireParticles() {
+  fireParticlesEnabled.value = !fireParticlesEnabled.value
+  emit('fireParticles', fireParticlesEnabled.value)
+}
+
 async function loadSample() {
   if (props.disabled || !props.profile || !props.webgl || sample.value || loading.value) return
   controller?.abort()
@@ -56,6 +64,7 @@ async function loadSample() {
     const data = await loadSjkChangeSample(props.profile, requestController.signal)
     sample.value = data
     currentRevision.value = 1
+    fireParticlesEnabled.value = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
     emit('active', true)
     publishFrame()
   } catch (e) {
@@ -72,6 +81,10 @@ function clearSample() {
   if (smokeEnabled.value) {
     smokeEnabled.value = false
     emit('smoke', false)
+  }
+  if (fireParticlesEnabled.value) {
+    fireParticlesEnabled.value = false
+    emit('fireParticles', false)
   }
   if (sample.value) {
     emit('frame', null)
@@ -94,12 +107,12 @@ onBeforeUnmount(clearSample)
 </script>
 
 <template>
-  <section class="change-panel" aria-label="火区新增与烟雾示意">
+  <section class="change-panel" aria-label="火焰与烟雾视觉示意">
     <div class="change-heading">
       <div><span class="change-kicker"><Layers3 :size="14"/>双江口 · 同一运行</span><h3>火区变化回放</h3></div>
       <span class="sample-pill">样例数据</span>
     </div>
-    <p class="change-intro">橙色方块表示火区点云体素；切换批次查看新增位置。烟羽是独立的炭灰色示意。</p>
+    <p class="change-intro">按批次坐标生成连续火焰和火星效果，不再显示橙色体素块。仅为视觉演示，并非实测火焰形态；烟羽独立控制。</p>
 
     <div v-if="!webgl" class="change-message">此浏览器当前使用兼容显示，暂不支持此三维样例。</div>
     <div v-else-if="disabled" class="change-message">实时重建结果显示期间，暂不能切换本地样例。</div>
@@ -126,9 +139,11 @@ onBeforeUnmount(clearSample)
 
       <div class="change-actions">
         <button type="button" class="focus-action" @click="emit('focus')"><MapPin :size="15"/>定位现场</button>
-        <button type="button" class="smoke-action" :class="{ enabled: smokeEnabled }" :aria-pressed="smokeEnabled" @click="toggleSmoke"><Wind :size="15"/>烟雾示意 <span>{{ smokeEnabled ? '已开启' : '关闭' }}</span></button>
+        <button type="button" class="fire-action" :class="{ enabled: fireParticlesEnabled }" :aria-pressed="fireParticlesEnabled" @click="toggleFireParticles"><Flame :size="15"/>火焰效果 <span>{{ fireParticlesEnabled ? '开启' : '关闭' }}</span></button>
+        <button type="button" class="smoke-action" :class="{ enabled: smokeEnabled }" :aria-pressed="smokeEnabled" @click="toggleSmoke"><Wind :size="15"/>烟雾示意 <span>{{ smokeEnabled ? '开启' : '关闭' }}</span></button>
       </div>
-      <p v-if="smokeEnabled" class="smoke-caption"><Flame :size="14"/>半透明烟羽缓慢上升；火区体素与厂区仍保持可见。</p>
+      <p v-if="fireParticlesEnabled" class="fire-caption"><Flame :size="14"/>底部柱状热区与近场火焰仅为视觉示意，不代表实际温度、检测结果或真实燃烧过程。</p>
+      <p v-if="smokeEnabled" class="smoke-caption"><Wind :size="14"/>半透明烟羽缓慢上升；厂区模型仍保持可见。</p>
       <p class="sample-footnote">时间取自样例的 simulation_time_s；坐标沿用场景局部坐标，真实地理配准仍待核验。</p>
     </template>
   </section>
@@ -141,6 +156,7 @@ onBeforeUnmount(clearSample)
 .revision-switch{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:13px 0 10px}.revision-switch button{display:flex;flex-direction:column;gap:4px;text-align:left;padding:9px 11px;border-radius:7px;border:1px solid #355363;background:#122733;color:#b5cbd5;cursor:pointer}.revision-switch button span{font-size:.72rem}.revision-switch button strong{font-size:.93rem;color:#eaf5f8;font-variant-numeric:tabular-nums}.revision-switch button.active{border-color:#ffab62;background:#34251c;box-shadow:inset 0 0 0 1px #ffab6240}.revision-switch button.active strong{color:#ffd19e}
 .change-metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px}.change-metric{display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:7px;background:#142936;border:1px solid #203e4b}.change-metric span{font-size:.69rem;color:#91aab6}.change-metric strong{font-size:1.14rem;font-variant-numeric:tabular-nums}.change-metric small{font-size:.7rem;font-weight:500}.change-metric.primary{background:#2d251d;border-color:#765533}.change-metric.primary strong{color:#ffbf78}
 .change-meta{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin-top:10px;color:#b4c8d0;font-size:.69rem}.change-meta i{width:3px;height:3px;border-radius:50%;background:#5a7987}.net-note{margin:8px 0 0;color:#859eaa;font-size:.68rem;line-height:1.5}
-.change-actions{display:flex;gap:7px;margin-top:12px}.change-actions button{display:flex;align-items:center;justify-content:center;gap:6px;min-height:35px;border-radius:6px;cursor:pointer;font-size:.73rem}.focus-action{flex:0 0 auto;padding:0 10px;background:#182f3c;border:1px solid #365969;color:#c8e0e8}.smoke-action{flex:1;padding:0 8px;background:#152932;border:1px solid #36515d;color:#d4e4e9}.smoke-action span{color:#8da5af;font-size:.66rem}.smoke-action.enabled{color:#e7f6f7;border-color:#62b4a8;background:#173d3a}.smoke-action.enabled span{color:#7fe0cd}
+.change-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:12px}.change-actions button{display:flex;align-items:center;justify-content:center;gap:5px;min-width:0;min-height:35px;padding:0 4px;border-radius:6px;cursor:pointer;font-size:.68rem;white-space:nowrap}.focus-action{background:#182f3c;border:1px solid #365969;color:#c8e0e8}.smoke-action,.fire-action{background:#152932;border:1px solid #36515d;color:#d4e4e9}.smoke-action span,.fire-action span{color:#8da5af;font-size:.62rem}.smoke-action.enabled{color:#e7f6f7;border-color:#62b4a8;background:#173d3a}.smoke-action.enabled span{color:#7fe0cd}.fire-action.enabled{color:#fff0d6;border-color:#bd6b39;background:linear-gradient(120deg,#39251d,#542b1b);box-shadow:inset 0 0 12px #ff8c3620}.fire-action.enabled svg{color:#ffad59;filter:drop-shadow(0 0 5px #ff682d90)}.fire-action.enabled span{color:#ffd39e}
+.fire-caption{display:flex;align-items:center;gap:6px;margin:9px 0 0;color:#e3b78d;font-size:.7rem;line-height:1.45}.fire-caption svg{flex-shrink:0;color:#ff9e4f}
 .smoke-caption{display:flex;align-items:center;gap:6px;margin:9px 0 0;color:#9fc3c5;font-size:.7rem;line-height:1.45}.sample-footnote{margin-top:10px;padding-top:8px;border-top:1px solid #1d3945;font-size:.65rem}
 </style>
