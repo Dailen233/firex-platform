@@ -151,3 +151,37 @@ Node 24.19.0；npm 11.9.0；Vue3.5.43、Vue Router4.6.4、Vite7.3.7、TypeScript
 本轮未启用演示告警、火势、无人机、算法、电网、应急；没有用假火情验证算法。下一项为CodeBuddy本机R1.1复现：WebGL2与390×844/768×1024视口验收，完成再规划演示火区。
 
 附带docs/04-codebuddy-prompt.md作为接手提示词。缺陷修复见docs/05-development-plan.md。
+
+## 省份与电厂地图自动聚焦（FR-02，2026-11-14）
+
+- 通过省份列表选择云南省后，地图自动聚焦并放大云南边界；选择乌东德水电站后，地图进一步以电厂点位为中心放大，详情坐标为 `102.6338, 26.318`（WGS84）。
+- 手动滚轮缩放后等待火情状态轮询，地图视角保持；重置取景回到当前选中的省份/电厂。
+- 浏览器截图：[省份聚焦](../evidence/2026-11-14-map-province-focus.png)、[电厂聚焦](../evidence/2026-11-14-map-plant-focus.png)、[手动缩放](../evidence/2026-11-14-map-manual-zoom.png)。
+- `npm --prefix frontend run test:data`：34 项通过；`npm --prefix frontend run build`：通过（保留既有 >500 kB 分块提示）；`git diff --check`：通过。
+- 本次浏览器未启动后端，火情状态请求返回 HTTP 500；地图聚焦与样例浏览正常。GPU与窄屏未在本轮测试。
+
+## 地图自动对焦复测（FR-02，2026-11-21）
+
+- **省份聚焦**：通过云南省选择实际触发路由 `province=530000`，地图放大并以云南边界为主要取景范围；截图见 [云南省聚焦](../evidence/2026-11-21-province-focus.png)。
+- **电厂聚焦**：选择乌东德水电站后路由保持云南省并更新为 `plant=GEM_HYDRO_WUDONGDE`，详情显示坐标 `102.6338,26.318`，地图对应放大并突出该电厂点位；截图见 [乌东德电厂聚焦](../evidence/2026-11-21-plant-focus.png)。
+- **手动缩放保持**：在电厂聚焦状态进行滚轮缩放，等待约 6 秒的状态轮询后，手动缩放的地图比例与位置保持；裁切截图见 [缩放前](../evidence/2026-11-21-map-manual-zoom-before.png) 与 [缩放后](../evidence/2026-11-21-map-manual-zoom-after.png)。
+- **重置取景**：点击“重置地图取景”后，地图恢复到当前电厂选择的聚焦取景；截图见 [重置到当前电厂](../evidence/2026-11-21-map-reset-to-plant.png)。
+- `npm --prefix frontend run build` 通过；`npm --prefix frontend run test:data` 36 项通过；`git diff --check` 通过。
+- 本轮火情状态接口仍未启动，浏览器控制台持续收到 `/api/v1/atlas/fire-status` HTTP 500，不影响地图聚焦、缩放或重置行为；GPU与真实窄屏未测。
+
+## 双江口厂房与导线建模效果（2026-11-22）
+
+- 在 `sjk_hydropower_sim_v0_1` 的“厂区近景预览”中新增候选厂房群、屋面、门窗和厂区道路；原始 GLB、哈希、根变换和正式模型状态不变。
+- 仿真塔线导线在现有局部坐标基础上增加 18 m 视效抬升；塔脚仍贴地形，抬升不作走向、潮流、机械或安全净空依据。
+- 浏览器截图：[候选厂房斜视](../evidence/2026-11-22-expanded-factories-oblique.png)、[山坡导线走廊](../evidence/2026-11-22-raised-cables-corridor.png)。
+- `npm --prefix frontend run build` 通过；`npm --prefix frontend run test:data` 36 项通过；`git diff --check` 通过。
+- 本轮仅完成桌面浏览器可视效果复查，GPU渲染质量、真实窄屏与地理配准未验收。
+
+## 双江口两批 4 m 点云新增与烟雾示意（2026-11-30）
+
+- 从用户提供的联调样例包原样接入两批 PLY 与 `frames.json` / `run.json`。按 4 m 体素坐标键计算集合差：A 批（16.9863 s）12,890 个唯一位置，B 批（18.5300 s）15,270 个唯一位置；B−A 新增 2,380 个，A−B 移除 0 个，点数净增 2,380。界面分别显示“坐标差集新增”和“点数净增”。
+- 双江口三维页增加固定样例批次切换和独立“烟雾示意”开关。批次/烟雾切换不重置镜头；“定位现场”可一次性把火区与现有厂区放入视野。烟羽是半透明炭灰色上升粒子效果，不代表经过校准的烟气模拟；橙色网格明确标为 4 m PLY 火区体素。
+- 界面时间取自 `simulation_time_s`，样例没有独立图像曝光时间字段，故标为“帧时间”。场景和样例声明的坐标参考 ID 一致，但模型仍未配准；该演示不证明真实地理落点准确。
+- 固定视角 WebM 与四张状态截图见 [本轮证据目录](../evidence/2026-11-30-sjk-change-smoke/README.md)；视频为 10.6 秒，先展示 A→B 新增，再展示烟雾开/关。
+- 本地 Chrome Headless/SwiftShader WebGL2 页面已实际加载并录制；未测独显渲染质量、移动端或大体量 PLY 性能。后续大样本到手后再做性能检查。
+- `npm run build` 未通过，报仓库现有 `ProvinceMap.vue` grid/province 类型比较与 `AtlasView.vue` query 类型错误；本轮新增模块未出现在错误列表。Vite 开发服务器可正常打开本轮演示页。

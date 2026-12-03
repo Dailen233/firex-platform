@@ -1,0 +1,9 @@
+{
+  "run_id": "ab75f395-f367-4177-8dad-f860beded809",
+  "plant_id": "GEM_HYDRO_SHUANGJIANGKOU",
+  "scene_id": "sjk_hydropower_sim_v0_1",
+  "asset_version": "hydro-sim-v0.1-local",
+  "coordinate_frame_id": "SJK_TEAM_FBX_FILE_METRE_UNREGISTERED_v1",
+  "input_source": "simulation",
+  "simulation_time_origin_s": 0.0
+}
